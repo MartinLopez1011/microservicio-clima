@@ -216,7 +216,7 @@ jobs:
           test "$STATUS_404" -eq 404
 
           echo "Validando emisión de logs JSON estructurados..."
-          docker logs api-clima-test | grep -q '"service": "api-clima"'
+          docker logs api-clima-test 2>&1 | grep -q '"service": "api-clima"'
 
       - name: Limpiar contenedor de pruebas
         if: always()
