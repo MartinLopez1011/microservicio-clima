@@ -50,7 +50,7 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 6,
+        "h": 5,
         "w": 8,
         "x": 0,
         "y": 0
@@ -90,17 +90,137 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps"
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 80
+              }
+            ]
+          }
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 6,
+        "h": 5,
         "w": 8,
         "x": 8,
         "y": 0
       },
       "id": 2,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "ci_test_coverage_percent",
+          "refId": "A"
+        }
+      ],
+      "title": "Cobertura de Pruebas CI/CD (PyTest)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 120
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "ci_deploy_duration_seconds",
+          "refId": "A"
+        }
+      ],
+      "title": "Tiempo del Último Despliegue CI/CD",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 5
+      },
+      "id": 4,
       "targets": [
         {
           "datasource": {
@@ -131,12 +251,12 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 6,
+        "h": 7,
         "w": 8,
-        "x": 16,
-        "y": 0
+        "x": 8,
+        "y": 5
       },
-      "id": 3,
+      "id": 5,
       "targets": [
         {
           "datasource": {
@@ -163,12 +283,12 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 6
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 5
       },
-      "id": 4,
+      "id": 6,
       "targets": [
         {
           "datasource": {
@@ -195,12 +315,12 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
+        "h": 7,
         "w": 12,
-        "x": 12,
-        "y": 6
+        "x": 0,
+        "y": 12
       },
-      "id": 5,
+      "id": 7,
       "targets": [
         {
           "datasource": {
@@ -227,12 +347,12 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 14
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 12
       },
-      "id": 6,
+      "id": 8,
       "targets": [
         {
           "datasource": {
@@ -246,6 +366,41 @@
       ],
       "title": "Uso de Memoria RAM por Contenedor (cAdvisor)",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "id": 9,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": true,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{container=\"api-clima\"}",
+          "refId": "A"
+        }
+      ],
+      "title": "Logs Estructurados en Vivo (api-clima vía Loki)",
+      "type": "logs"
     }
   ],
   "refresh": "15s",
@@ -253,7 +408,9 @@
   "tags": [
     "microservicio-clima",
     "prometheus",
-    "cadvisor"
+    "cadvisor",
+    "loki",
+    "ci-cd"
   ],
   "templating": {
     "list": []
@@ -264,8 +421,8 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "Microservicio Clima - Observabilidad",
+  "title": "Microservicio Clima - Observabilidad & CI/CD",
   "uid": "clima-observability",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }

@@ -1,0 +1,42 @@
+groups:
+  - name: api-clima-alerts
+    rules:
+      - alert: ApiClimaDown
+        expr: up{job="api-clima"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: api-clima
+        annotations:
+          summary: "Microservicio api-clima no disponible"
+          description: "Prometheus no logra recolectar /metrics de api-clima durante más de 1 minuto."
+
+      - alert: ApiClimaHighErrorRate
+        expr: sum(rate(http_requests_total{job="api-clima", status=~"5.."}[1m])) > 0.1
+        for: 1m
+        labels:
+          severity: high
+          service: api-clima
+        annotations:
+          summary: "Alta tasa de errores HTTP 5xx en api-clima"
+          description: "Se detectaron errores 5xx sostenidos (> 0.1 req/s). Revisar logs por X-Request-ID en Loki/CloudWatch."
+
+      - alert: ApiClimaHighLatency
+        expr: (sum(rate(http_request_duration_seconds_sum{job="api-clima"}[1m])) / sum(rate(http_request_duration_seconds_count{job="api-clima"}[1m]))) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: api-clima
+        annotations:
+          summary: "Latencia promedio elevada en api-clima"
+          description: "La latencia promedio supera 0.5s durante los últimos 2 minutos."
+
+      - alert: CiTestCoverageBelowThreshold
+        expr: ci_test_coverage_percent < 80
+        for: 1m
+        labels:
+          severity: high
+          service: ci-cd
+        annotations:
+          summary: "Cobertura de pruebas CI/CD bajo el umbral del 80%"
+          description: "La última ejecución de PyTest reportó cobertura inferior al 80%."

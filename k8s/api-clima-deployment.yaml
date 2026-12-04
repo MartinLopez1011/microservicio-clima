@@ -30,6 +30,8 @@ spec:
               value: "production"
             - name: PORT
               value: "8000"
+            - name: APP_VERSION
+              value: "k8s-latest"
           resources:
             requests:
               cpu: "100m"

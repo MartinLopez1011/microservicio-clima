@@ -17,9 +17,12 @@ COPY main.py .
 RUN chown -R appuser:appgroup /app
 USER appuser
 
+ARG APP_VERSION=local
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PORT=8000 \
+    APP_VERSION=${APP_VERSION}
 
 EXPOSE 8000
 
