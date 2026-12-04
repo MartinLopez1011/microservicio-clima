@@ -3,6 +3,8 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-local}
     image: microservicio-clima:latest
     container_name: api-clima
     restart: unless-stopped
@@ -11,6 +13,7 @@ services:
     environment:
       - APP_ENV=production
       - PORT=8000
+      - APP_VERSION=${APP_VERSION:-local}
     networks:
       - monitoring
     security_opt:
@@ -21,15 +24,29 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
-    # Descomentar en AWS EC2 (con IAM Role con permisos logs:CreateLogStream y logs:PutLogEvents)
-    # para centralizar los logs del contenedor en Amazon CloudWatch Logs:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Alternativa para enviar logs directamente a Amazon CloudWatch Logs en AWS EC2
+    # (requiere IAM Instance Profile con permisos logs:CreateLogStream y logs:PutLogEvents):
     # logging:
     #   driver: awslogs
     #   options:
-    #     awslogs-region: us-east-1
+    #     awslogs-region: us-east-2
     #     awslogs-group: /ecs/microservicio-clima
     #     awslogs-create-group: "true"
     #     awslogs-stream-prefix: api-clima
+
+  pushgateway:
+    image: prom/pushgateway:latest
+    container_name: pushgateway
+    restart: unless-stopped
+    ports:
+      - "9091:9091"
+    networks:
+      - monitoring
 
   prometheus:
     image: prom/prometheus:latest
@@ -39,6 +56,7 @@ services:
       - "9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
       - prometheus_data:/prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -50,6 +68,32 @@ services:
     depends_on:
       api-clima:
         condition: service_healthy
+
+  loki:
+    image: grafana/loki:2.9.8
+    container_name: loki
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    networks:
+      - monitoring
+
+  promtail:
+    image: grafana/promtail:2.9.8
+    container_name: promtail
+    restart: unless-stopped
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring
+    depends_on:
+      - loki
 
   grafana:
     image: grafana/grafana:latest
@@ -68,6 +112,7 @@ services:
       - monitoring
     depends_on:
       - prometheus
+      - loki
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:latest
@@ -90,3 +135,4 @@ networks:
 volumes:
   prometheus_data:
   grafana_data:
+  loki_data:
