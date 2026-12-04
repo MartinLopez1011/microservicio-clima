@@ -4,16 +4,9 @@
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=MartinLopez1011_microservicio-clima&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=MartinLopez1011_microservicio-clima)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=MartinLopez1011_microservicio-clima&metric=coverage)](https://sonarcloud.io/summary/new_code?id=MartinLopez1011_microservicio-clima)
 
-Microservicio REST desarrollado con Python y FastAPI. Expone endpoints de consulta meteorológica, salud y métricas Prometheus, respaldado por un stack de observabilidad (Prometheus, Grafana, cAdvisor, CloudWatch Logs), manifiestos Kubernetes (`k3s`) y un pipeline CI/CD endurecido en GitHub Actions.
+Microservicio REST desarrollado con Python y FastAPI. Expone un endpoint de consulta meteorológica, salud y métricas Prometheus, con CI/CD automatizado en GitHub Actions, observabilidad (Prometheus, Grafana, cAdvisor, CloudWatch Logs) y despliegue en AWS EC2.
 
-### Métricas del Pipeline y Entrega Continua
-
-| Métrica | Valor Actual |
-| :--- | :--- |
-| **Tiempo de último despliegue en AWS EC2** | <!-- deploy-time -->0s<!-- /deploy-time --> |
-| **Umbral mínimo de cobertura (PyTest)** | ≥ 80% |
-| **Política SCA (Snyk)** | Bloqueo en severidad `high` / `critical` |
-| **Política SAST (SonarCloud)** | Quality Gate bloqueante (`sonar.qualitygate.wait=true`) |
+**Tiempo de último despliegue en AWS EC2:** <!-- deploy-time -->10s<!-- /deploy-time -->
 
 ---
 
@@ -22,12 +15,7 @@ Microservicio REST desarrollado con Python y FastAPI. Expone endpoints de consul
 1. [Requisitos e Instalación Local](#requisitos-e-instalación-local)
 2. [Ejecución de Pruebas Automatizadas](#ejecución-de-pruebas-automatizadas)
 3. [Especificación de Endpoints](#especificación-de-endpoints)
-4. [Observabilidad, Monitoreo y Despliegue en Nube (AWS EC2 / k3s)](#observabilidad-monitoreo-y-despliegue-en-nube-aws-ec2--k3s)
-   - [Diagrama de Flujo End-to-End (Commit a Monitoreo)](#diagrama-de-flujo-end-to-end-commit-a-monitoreo)
-   - [Tabla de Decisiones Técnicas y Gobernanza](#tabla-de-decisiones-técnicas-y-gobernanza)
-   - [Levantamiento Local del Stack de Observabilidad](#levantamiento-local-del-stack-de-observabilidad)
-   - [Despliegue en AWS EC2 (k3s y Docker Compose)](#despliegue-en-aws-ec2-k3s-y-docker-compose)
-   - [Prueba de Demostración de Fallo de Seguridad en CI/CD](#prueba-de-demostración-de-fallo-de-seguridad-en-cicd)
+4. [Observabilidad y Despliegue en Nube (AWS EC2 / k3s)](#observabilidad-y-despliegue-en-nube-aws-ec2--k3s)
 5. [Estrategias y Modelos de Ramificación (Branching Strategies)](#estrategias-y-modelos-de-ramificación-branching-strategies)
 6. [Guía de Buenas Prácticas para el Uso de Repositorios DevOps](#guía-de-buenas-prácticas-para-el-uso-de-repositorios-devops)
 7. [Contenerización con Docker](#contenerización-con-docker)
@@ -75,186 +63,77 @@ El servicio estará disponible en `http://127.0.0.1:8000` y la documentación in
 
 ## Ejecución de Pruebas Automatizadas
 
-El proyecto incluye una suite de pruebas unitarias y de integración implementadas con `pytest` y `TestClient`:
+El proyecto incluye una suite de pruebas unitarias y de integración implementadas con `pytest` y `TestClient` (configurada en `pytest.ini`):
 
 ```bash
-pytest test_main.py -v --cov=main --cov-fail-under=80
+pytest
 ```
 
 Estas pruebas verifican:
-- Código de estado HTTP 200 en consultas válidas.
+- Código de estado HTTP 200 en `/weather`, `/health` y `/metrics`, más `HTTP 500` en `/error-test` y casos negativos (`404`/`405`).
 - Integridad y tipado de los campos devueltos en el esquema JSON (`location`, `temperature`, `status`, `wind_speed_kmh`).
 - Comportamiento y cabeceras de seguridad del middleware CORS.
-- Cobertura de código igual o superior al 80%.
+- Cobertura de líneas y ramas igual o superior al 80%.
 
 ---
 
 ## Especificación de Endpoints
 
-### `GET /weather`
-Consulta el pronóstico climático actual de la estación meteorológica configurada (`HTTP 200 OK`):
-
-```json
-{
-  "location": "Valparaíso",
-  "temperature": 18,
-  "status": "Soleado",
-  "wind_speed_kmh": 12
-}
-```
-
-### `GET /health`
-Endpoint de salud utilizado por Docker `HEALTHCHECK` y las sondas `livenessProbe` / `readinessProbe` de Kubernetes (`HTTP 200 OK`):
-
-```json
-{
-  "status": "ok"
-}
-```
-
-### `GET /metrics`
-Expone métricas operacionales en formato **Prometheus** generadas por `prometheus-fastapi-instrumentator` (contadores `http_requests_total`, histogramas de latencia `http_request_duration_seconds_*`, métricas de proceso Python).
-
-### `GET /error-test`
-Endpoint controlado de prueba que responde `HTTP 500 Internal Server Error` para generar tráfico de errores y validar las gráficas de tasa de errores 5xx en Prometheus y Grafana.
+- **`GET /weather`**: Retorna el pronóstico climático (`HTTP 200 OK`):
+  ```json
+  { "location": "Valparaíso", "temperature": 18, "status": "Soleado", "wind_speed_kmh": 12 }
+  ```
+- **`GET /health`**: Comprobación de salud y trazabilidad de versión (`{"status": "ok", "version": "<GIT_SHA>"}`) para Docker y sondas de Kubernetes.
+- **`GET /metrics`**: Métricas en formato Prometheus (`prometheus-fastapi-instrumentator`).
+- **`GET /error-test`**: Genera un `HTTP 500` controlado para validar métricas de errores y alertas en Prometheus/Grafana.
+- **Trazabilidad y Logs JSON:** Todas las respuestas propagan `X-Request-ID` y emiten logs JSON estructurados a `stdout` (recolectados por Promtail/Loki o CloudWatch `awslogs`).
 
 ---
 
-## Observabilidad, Monitoreo y Despliegue en Nube (AWS EC2 / k3s)
+## Observabilidad y Despliegue en Nube (AWS EC2 / k3s)
 
-### Diagrama de Flujo End-to-End (Commit a Monitoreo)
+### Flujo End-to-End (Commit a Monitoreo)
 
 ```text
-[Developer Commit / PR]
-          │
-          ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    GitHub Actions (Pipeline CI/CD)                      │
-│  1. test-app        ──► PyTest + Cobertura >= 80% (coverage.xml)        │
-│  2. validate-static ──► Hadolint (Dockerfile) + Actionlint (Workflows)  │
-│  3. snyk            ──► SCA (requirements.txt + Docker Image >= high)   │
-│  4. sonar           ──► SAST Bandit + SonarCloud Quality Gate (wait)    │
-└─────────────────────────────────┬───────────────────────────────────────┘
-                                  │ (Solo en push a main si todo pasa)
-                                  ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│               Job deploy (SSH hacia AWS EC2 + Métrica)                  │
-│  • Registra INICIO=$(date +%s)                                          │
-│  • Aplica manifiestos k8s/ en k3s (o observability/docker-compose.yml)  │
-│  • Calcula DURACION y actualiza <!-- deploy-time --> en README.md       │
-└─────────────────────────────────┬───────────────────────────────────────┘
-                                  │
-                                  ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│              Runtime + Stack de Observabilidad en Nube                  │
-│  api-clima (/weather, /health, /metrics, /error-test)                   │
-│     ├──► Logs centralizados ──► Amazon CloudWatch Logs (driver awslogs) │
-│     ├──► Métricas app       ──► Prometheus (scrape 15s) ──► Grafana     │
-│     └──► Métricas host/cont ──► cAdvisor (CPU / RAM)    ──► Dashboard   │
-└─────────────────────────────────────────────────────────────────────────┘
+Commit / PR ──► CI/CD (PyTest >=80% · Ruff · Hadolint/Actionlint · Snyk · SonarCloud · Integration)
+                      │ (solo push a main — compuertas fail-closed)
+                      ▼
+               Deploy SSH a AWS EC2 (k3s / Docker Compose, APP_VERSION=${GITHUB_SHA})
+                      ├──► Pushgateway ──► Métricas CI/CD (deploy_duration, test_coverage) en Grafana
+                      └──► Runtime ──────► Prometheus (scrape 15s + alert_rules) + cAdvisor ──► Grafana
+                                           Logs JSON (X-Request-ID) ──► Promtail/Loki & CloudWatch Logs
 ```
-
----
 
 ### Tabla de Decisiones Técnicas y Gobernanza
 
-| Herramienta | ¿Qué pregunta responde? | ¿Qué bloquea? | ¿Qué acción técnica habilita? |
+| Herramienta | ¿Qué pregunta responde? | ¿Qué bloquea / alerta? | Acción técnica que habilita |
 | :--- | :--- | :--- | :--- |
-| **Pytest (`--cov-fail-under=80`)** | ¿El código nuevo cumple la lógica esperada sin regresiones ni zonas sin probar? | Bloquea el job `test-app` y todos los jobs dependientes si falla un test o la cobertura cae bajo el 80%. | Refactorizar o agregar pruebas unitarias bajo patrón AAA antes de integrar el cambio. |
-| **Snyk (SCA + Container)** | ¿Existen vulnerabilidades conocidas (CVE) en dependencias Python o capas de la imagen Docker? | Bloquea el job `snyk` ante vulnerabilidades de severidad `high` o `critical`. | Actualizar versiones en `requirements.txt`, parchar la imagen base o reemplazar librerías inseguras. |
-| **SonarCloud (SAST + Quality Gate)** | ¿El código fuente presenta bugs, vulnerabilidades estáticas, *code smells* o deuda técnica? | Bloquea el job `sonar` (`-Dsonar.qualitygate.wait=true`) cuando no se aprueba el Quality Gate. | Corregir hallazgos SAST/mantenibilidad señalados por línea exacta en el Pull Request. |
-| **Branch Protection (`main`)** | ¿Se garantiza que ningún código llegue a producción sin revisión ni validaciones CI? | Bloquea *pushes* directos y *merges* sin aprobación de PR o con checks fallidos (`test-app`, `validate-static`, `snyk`, `sonar`). | Enforce de gobernanza GitFlow y trazabilidad auditable de cada cambio promovido a `main`. |
-| **Prometheus + cAdvisor + Grafana** | ¿El servicio está disponible (`up`), cuántas peticiones/errores 5xx atiende, cuál es su latencia y cuánto CPU/RAM consume? | No bloquea CI, pero evidencia degradaciones o caídas en tiempo real mediante paneles y umbrales. | Diagnosticar cuellos de botella, ajustar `resources.limits` en k8s, escalar réplicas o ejecutar *rollback*. |
-| **Amazon CloudWatch Logs (`awslogs`)** | ¿Qué ocurrió exactamente a nivel de traza/excepción dentro del contenedor en producción? | Preserva evidencia forense fuera del ciclo efímero del contenedor. | Centralizar auditoría, buscar errores por *log stream* y configurar alarmas ante patrones de fallo. |
+| **Pytest (`pytest.ini`, `>=80%`) + Ruff** | ¿El código cumple lógica, estilo y cobertura de líneas/ramas sin regresiones? | Falla `test-app` y bloquea el pipeline si falla un test, hay error Ruff o cobertura `< 80%`. | Corregir lógica o añadir pruebas AAA antes de integrar. |
+| **Snyk + pip-audit (SCA & Docker)** | ¿Existen CVEs `high`/`critical` en dependencias o en la imagen Docker? | Bloquea `snyk` (fail-closed si falta `SNYK_TOKEN` o hay vulnerabilidad). | Actualizar `requirements.txt` o parchar capas del contenedor. |
+| **SonarCloud + Bandit (SAST)** | ¿Hay vulnerabilidades estáticas, bugs o deuda técnica en el repositorio? | Bloquea `sonar` (`sonar.qualitygate.wait=true`, fail-closed). | Remediar hallazgos SAST/calidad señalados en el PR. |
+| **Branch Protection (`main`/`develop`)** | ¿Todo cambio pasó por PR y los 5 checks obligatorios en verde? | Bloquea pushes directos y merges con compuertas fallidas. | Garantiza gobernanza GitFlow y protege producción. |
+| **Prometheus + Pushgateway + cAdvisor + Grafana** | ¿El servicio está `up`? ¿Cuál es su RPS, tasa 5xx, latencia, CPU/RAM, cobertura y tiempo de despliegue? | Dispara alertas (`ApiClimaDown`, `ApiClimaHighErrorRate`, `ApiClimaHighLatency`, `CiTestCoverageBelowThreshold`). | Diagnosticar cuellos de botella, ajustar `resources.limits`, escalar réplicas o ejecutar *rollback*. |
+| **Loki + Promtail / CloudWatch Logs** | ¿Qué traza exacta (`X-Request-ID`, `version`, `status_code`) causó un error en producción? | Preserva y centraliza logs JSON fuera del contenedor efímero. | Correlacionar errores 5xx con la versión exacta desplegada para corregir la causa raíz. |
 
----
-
-### Levantamiento Local del Stack de Observabilidad
-
-```bash
-# Levantar api-clima, Prometheus, Grafana y cAdvisor
-cd observability
-docker compose up -d --build
-
-# Verificar servicios activos
-docker compose ps
-
-# Generar tráfico normal y tráfico de error 5xx para poblar métricas
-for i in {1..15}; do curl -s http://localhost:8000/weather > /dev/null; done
-for i in {1..5}; do curl -s http://localhost:8000/error-test > /dev/null; done
-
-# Inspeccionar métricas crudas de Prometheus
-curl -s http://localhost:8000/metrics | head -n 30
-```
-
-Accesos locales:
-- **API Clima:** `http://localhost:8000/weather` | Salud: `http://localhost:8000/health` | Métricas: `http://localhost:8000/metrics`
-- **Prometheus:** `http://localhost:9090` (Targets en `http://localhost:9090/targets`)
-- **Grafana:** `http://localhost:3000` (Usuario: `admin` / Contraseña: `admin` — Dashboard aprovisionado automáticamente en carpeta **Observabilidad** -> *Microservicio Clima - Observabilidad*)
-- **cAdvisor:** `http://localhost:8080`
-
-Para detener el stack:
-```bash
-cd observability && docker compose down -v
-```
-
----
-
-### Despliegue en AWS EC2 (k3s y Docker Compose)
+### Ejecución Local y Despliegue en AWS EC2
 
 > [!NOTE]
-> **Entorno de Nube Utilizado (Cuenta Comercial de AWS):** Para este proyecto el despliegue se realiza sobre una **cuenta comercial de AWS** (en lugar de AWS Academy). Por buenas prácticas de FinOps y control de costos, la instancia EC2 se mantiene encendida únicamente bajo demanda durante las pruebas y validaciones, y se detiene automáticamente fuera de horario (mediante **Amazon EventBridge Scheduler** o apagado programado en el sistema operativo).
+> **Cuenta Comercial de AWS:** El despliegue en nube se realizó sobre una **cuenta comercial de AWS** (en lugar de AWS Academy). Por control de costos (FinOps), la instancia EC2 se enciende solo bajo demanda y se detiene al finalizar las pruebas.
 
-#### Opción A: Clúster Kubernetes ligero (`k3s`) en AWS EC2 (`t3.small` / `t3.medium`, Ubuntu)
-```bash
-# 1. Instalar Docker y k3s en la instancia EC2
-sudo apt-get update && sudo apt-get install -y docker.io git curl
-sudo usermod -aG docker ubuntu
-curl -sfL https://get.k3s.io | sh -
-mkdir -p ~/.kube && sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config && sudo chown ubuntu:ubuntu ~/.kube/config
-
-# 2. Clonar repositorio, construir imagen e importarla en k3s
-git clone https://github.com/MartinLopez1011/microservicio-clima.git
-cd microservicio-clima
-docker build -t microservicio-clima:latest .
-docker save microservicio-clima:latest | sudo k3s ctr images import -
-
-# 3. Aplicar manifiestos declarativos
-kubectl apply -f k8s/
-kubectl get pods,svc
-```
-Puertos NodePort expuestos en la IP pública de EC2 (abrir en Security Group):
-- **API Clima:** `http://<EC2_PUBLIC_IP>:30080/weather`
-- **Prometheus:** `http://<EC2_PUBLIC_IP>:30090`
-- **Grafana:** `http://<EC2_PUBLIC_IP>:30300`
-
-#### Opción B: Stack completo con Docker Compose en AWS EC2 (incluyendo CloudWatch Logs)
-```bash
-git clone https://github.com/MartinLopez1011/microservicio-clima.git
-cd microservicio-clima/observability
-# (Opcional) Descomentar el bloque `logging: driver: awslogs` en observability/docker-compose.yml
-docker compose up -d --build
-```
-
----
-
-### Prueba de Demostración de Fallo de Seguridad en CI/CD
-
-Para evidenciar el bloqueo automático de las compuertas de seguridad en un Pull Request hacia `main`:
-
-```bash
-# 1. Crear una rama de prueba
-git checkout -b test/demo-bloqueo-seguridad
-
-# 2. Introducir una dependencia con vulnerabilidad conocida (ej. pyyaml==5.3.1 o urllib3==1.25.8) en requirements.txt
-echo "pyyaml==5.3.1" >> requirements.txt
-
-# 3. Commit y push para abrir Pull Request hacia main
-git add requirements.txt
-git commit -m "test(security): introduce dependencia vulnerable para evidenciar bloqueo SCA"
-git push -u origin test/demo-bloqueo-seguridad
-```
-Al abrir el Pull Request en GitHub, el job `snyk` (`pip-audit` + `snyk/actions/python`) fallará con severidad `high`/`critical` y **Branch Protection** impedirá hacer merge hacia `main` hasta remediar el hallazgo.
+- **Stack local (`observability/docker-compose.yml`):**
+  ```bash
+  cd observability && docker compose up -d --build
+  ```
+  Accesos: API `:8000` · Prometheus `:9090` (Alertas: `/alerts`) · Pushgateway `:9091` · Grafana `:3000` (`admin`/`admin`, dashboard de 9 paneles incluyendo CI/CD y logs Loki) · cAdvisor `:8080`.
+- **Despliegue en AWS EC2 (`k3s` o Compose):**
+  - El job `deploy` inyecta `APP_VERSION=${GITHUB_SHA}`, aplica `k8s/` (con `ConfigMap` de Prometheus/alertas, Grafana y Pushgateway en NodePorts `30080`, `30090`, `30091`, `30300`) si `k3s` está activo o levanta `observability/docker-compose.yml`, y publica `ci_deploy_duration_seconds` y `ci_test_coverage_percent` en Pushgateway.
+- **Demo de bloqueo de seguridad (SCA):**
+  ```bash
+  git checkout -b test/demo-bloqueo-seguridad
+  echo "pyyaml==5.3.1" >> requirements.txt
+  git commit -am "test(security): prueba bloqueo SCA" && git push -u origin test/demo-bloqueo-seguridad
+  ```
+  Al abrir el PR hacia `main`, `snyk` falla por severidad `high`/`critical` y Branch Protection bloquea el merge.
 
 ---
 
@@ -382,18 +261,21 @@ La arquitectura del repositorio sigue una separación limpia de responsabilidade
 ```text
 microservicio-clima/
 ├── .github/
-│   ├── dependabot.yml           # Configuración de escaneo de dependencias automatizado
+│   ├── dependabot.yml           # Escaneo semanal automatizado de dependencias
 │   └── workflows/
-│       └── ci.yml               # Pipeline CI/CD: Tests, Linting, Seguridad, Docker y Despliegue
-├── .dockerignore                # Exclusiones del contexto Docker para builds rápidos y seguros
-├── .gitignore                   # Exclusión de binarios, cachés y entornos virtuales locales
-├── docker-compose.yml           # Orquestación multicontenedor (API + Redis), redes y recursos
-├── Dockerfile                   # Contenerización Multi-stage segura no-root con Python 3.12-slim
-├── main.py                      # Punto de entrada del microservicio FastAPI y endpoint /weather
-├── test_main.py                 # Suite de pruebas unitarias automatizadas con pytest
-├── requirements.txt             # Dependencias de producción estrictamente versionadas
-├── requirements-dev.txt         # Dependencias de desarrollo, linting y pruebas (pytest, bandit)
-└── README.md                    # Documentación técnica integral del proyecto DevOps
+│       └── ci.yml               # Pipeline CI/CD de 6 jobs con compuertas fail-closed y despliegue EC2
+├── k8s/                         # Manifiestos Kubernetes (api-clima, prometheus+alertas, grafana, pushgateway)
+├── observability/               # Stack Docker Compose (Prometheus, Pushgateway, Loki, Promtail, Grafana, cAdvisor)
+├── .dockerignore                # Exclusiones del contexto Docker
+├── .gitignore                   # Exclusión de binarios, cachés y entornos virtuales
+├── docker-compose.yml           # Orquestación base (API + Redis)
+├── Dockerfile                   # Multi-stage segura no-root con Python 3.12-slim y APP_VERSION
+├── main.py                      # FastAPI (/weather, /health, /metrics, /error-test), logs JSON y X-Request-ID
+├── test_main.py                 # Suite AAA (unit, contract, functional) con 100% cobertura
+├── pytest.ini                   # Políticas declarativas de pruebas y cobertura líneas/ramas >= 80%
+├── requirements.txt             # Dependencias de producción
+├── requirements-dev.txt         # Dependencias de desarrollo y calidad (pytest, pytest-cov, ruff, bandit)
+└── README.md                    # Documentación técnica integral
 ```
 
 ---
@@ -456,11 +338,9 @@ docker stop clima-service && docker rm clima-service
 
 ## Integración y Entrega Continua (CI/CD) en GitHub Actions
 
-El repositorio cuenta con una arquitectura de tubería CI/CD completa de 5 etapas (Jobs), orquestada en GitHub Actions mediante el archivo [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+El repositorio cuenta con una arquitectura CI/CD endurecida de **6 etapas (Jobs)** orquestada mediante [`.github/workflows/ci.yml`](.github/workflows/ci.yml), con compuertas bloqueantes *fail-closed*.
 
 ### Arquitectura y Diagrama de Flujo del Pipeline
-
-El pipeline implementa validación temprana en paralelo (Shift-Left) y compuertas estrictas de calidad y seguridad (Quality & Security Gates) que bloquean el flujo antes de construir la imagen o desplegar:
 
 ```mermaid
 flowchart TD
@@ -470,24 +350,27 @@ flowchart TD
     end
 
     subgraph Stage1 ["Fase 1: Calidad y Validación Estática (Paralela)"]
-        T1 --> J1["Job 1: test-app (PyTest + Cobertura >= 80%)"]
+        T1 --> J1["Job 1: test-app (Ruff + PyTest + Cobertura >= 80%)"]
         T2 --> J1
         T1 --> J2["Job 2: validate-static (Hadolint + Actionlint)"]
         T2 --> J2
         J1 --> ART[("Artefactos: coverage.xml + junit-report.xml")]
     end
 
-    subgraph Stage2 ["Fase 2: Seguridad DevSecOps con Bloqueo"]
-        J1 --> J3["Job 3: security-scan (Bandit SAST + pip-audit + Snyk + SonarCloud)"]
+    subgraph Stage2 ["Fase 2: Seguridad DevSecOps Fail-Closed (Paralela)"]
+        J1 --> J3["Job 3: snyk (pip-audit + Snyk SCA + Docker Build SHA + Snyk Container)"]
         J2 --> J3
+        J1 --> J4["Job 4: sonar (Bandit SAST + SonarCloud Quality Gate wait)"]
+        J2 --> J4
     end
 
-    subgraph Stage3 ["Fase 3: Contenerización Segura"]
-        J3 -->|Sin Vulnerabilidades| J4["Job 4: build-image (Docker Multi-stage + Snyk Container)"]
+    subgraph Stage3 ["Fase 3: Pruebas Funcionales en Contenedor"]
+        J3 --> J5["Job 5: test-integration (/health, X-Request-ID, /metrics, 500, 404, logs JSON)"]
+        J4 --> J5
     end
 
-    subgraph Stage4 ["Fase 4: Entrega Continua y Orquestación"]
-        J4 --> J5["Job 5: deploy-simulated (Docker Compose: API + Redis + Smoke Test)"]
+    subgraph Stage4 ["Fase 4: Despliegue en Nube y Métricas CI/CD (solo push a main)"]
+        J5 --> J6["Job 6: deploy (SSH AWS EC2: k3s/Compose + Pushgateway Grafana + deploy-time)"]
     end
 ```
 
@@ -495,42 +378,19 @@ flowchart TD
 
 ### Detalle de los Jobs Automatizados
 
-#### 1. Job `test-app` (Pruebas Unitarias y Cobertura)
-- **Entorno:** `ubuntu-latest` con Python 3.12 y caché de `pip`.
-- **Ejecución y Bloqueo por Calidad:** Ejecuta `pytest test_main.py -v --cov=main --cov-fail-under=80 --cov-report=xml --junitxml=junit-report.xml`. Si alguna prueba falla o la cobertura de código cae por debajo del **80%**, el pipeline se detiene inmediatamente.
-- **Artefactos de Trazabilidad:** Publica `coverage.xml` y `junit-report.xml` mediante `actions/upload-artifact@v4`.
-
-#### 2. Job `validate-static` (Validación Estática de Infraestructura)
-- **Hadolint (`hadolint/hadolint-action@v3.1.0`):** Audita el `Dockerfile` verificando el cumplimiento de buenas prácticas de seguridad y optimización de capas.
-- **Actionlint (`raven-actions/actionlint@v2`):** Verifica estáticamente la sintaxis y seguridad de los workflows de GitHub Actions.
-
-#### 3. Job `security-scan` (Seguridad SAST/SCA con Bloqueo)
-- Requiere la aprobación previa de `test-app` y `validate-static`.
-- **Bloqueo SAST con Bandit:** Ejecuta `bandit -r main.py -ll`, deteniendo el pipeline si se detectan vulnerabilidades de severidad media o alta en el código Python.
-- **Bloqueo SCA con pip-audit y Snyk:** Audita `requirements.txt` contra bases de datos de CVEs (`pip-audit` y `snyk/actions/python@master` con `--severity-threshold=high`), bloqueando la ejecución ante dependencias vulnerables.
-- **SonarCloud Quality Gate:** Ejecuta el análisis estático con `-Dsonar.qualitygate.wait=true`, consumiendo el reporte `coverage.xml` y bloqueando el pipeline si no se cumple el umbral de calidad.
-
-#### 4. Job `build-image` (Construcción y Escaneo de Imagen Docker)
-- Construye la imagen Docker multi-stage etiquetándola tanto con la versión semántica (`microservicio-clima:1.0`) como con el hash inmutable del commit (`microservicio-clima:${GITHUB_SHA}`).
-- Ejecuta `snyk/actions/docker@master` (`--severity-threshold=high --exclude-base-image-vulns`) para auditar y bloquear vulnerabilidades de severidad alta o crítica introducidas en las capas propias del `Dockerfile`, aislando falsos positivos de paquetes internos del sistema operativo base.
-
-#### 5. Job `deploy-simulated` (Despliegue Automático y Orquestación)
-- **Orquestación Multicontenedor:** Levanta el stack completo (`redis-cache` + `api-clima`) mediante `docker compose up -d --build`.
-- **Verificación de Salud y Smoke Test:** Comprueba el estado de los contenedores (`docker compose ps`), realiza una petición HTTP real con `curl -sSf http://localhost:8000/weather` para certificar la respuesta `200 OK` en vivo e imprime los logs de auditoría (`docker compose logs api-clima`).
-- **Limpieza Garantizada:** Ejecuta `docker compose down -v` con `if: always()` para liberar los recursos del runner.
+1. **`test-app`:** Ejecuta `ruff check` y `pytest` según `pytest.ini` (cobertura de líneas y ramas `>= 80%` bloqueante), publica `coverage.xml`/`junit-report.xml` y exporta el porcentaje de cobertura como output para Pushgateway/Grafana.
+2. **`validate-static`:** Valida `Dockerfile` con **Hadolint** y `.github/workflows/ci.yml` con **Actionlint** (incluyendo `shellcheck`).
+3. **`snyk`:** Compuerta SCA *fail-closed* (`pip-audit`, `snyk/actions/python` con `--severity-threshold=high`, build multi-stage etiquetado con `APP_VERSION=${GITHUB_SHA}` y `snyk/actions/docker`).
+4. **`sonar`:** Compuerta SAST *fail-closed* (`bandit -r main.py -ll` y **SonarCloud** escaneando el repositorio con `-Dsonar.qualitygate.wait=true`).
+5. **`test-integration`:** Levanta el contenedor Docker real y verifica por HTTP `/health` (con `version == GITHUB_SHA`), propagación de `X-Request-ID`, `/weather`, `/metrics`, `/error-test` (`500`), rutas inexistentes (`404`) y emisión de logs JSON estructurados.
+6. **`deploy` (solo `push` a `main`):** Despliega por SSH en AWS EC2 (`k8s/` en `k3s` o `observability/docker-compose.yml`), mide la duración real, envía `ci_deploy_duration_seconds` y `ci_test_coverage_percent` a **Prometheus Pushgateway** para su visualización en Grafana y registra el tiempo de entrega.
 
 ---
 
 ### Garantía de Trazabilidad y Políticas de Calidad
 
-1. **Trazabilidad End-to-End (Desde Desarrollo hasta Producción):**
-   - **Asociación Commit-Imagen:** Cada ejecución del pipeline etiqueta la imagen Docker con el SHA exacto del commit (`microservicio-clima:${GITHUB_SHA}`), permitiendo rastrear qué línea de código exacta originó cada contenedor desplegado.
-   - **Flujo GitFlow Basado en Pull Requests:** Ningún cambio llega a `develop` o `main` sin un Pull Request revisado y vinculado a su rama de origen (`feature/*` o `fix/*`).
-   - **Persistencia de Evidencias (Artefactos y Logs):** Cada corrida del pipeline almacena los artefactos XML de pruebas y cobertura (`coverage-report`) y deja registro auditable de los logs de arranque y respuestas HTTP del contenedor en el entorno simulado.
-2. **Garantía de Calidad y Seguridad (Quality & Security Gates):**
-   - **Umbral Mínimo de Cobertura (80%):** El flag `--cov-fail-under=80` impide integrar código sin pruebas unitarias suficientes.
-   - **Bloqueos Automáticos por Vulnerabilidades (Fail-Fast):** Los jobs `validate-static`, `security-scan` y `build-image` actúan como compuertas bloqueantes (`needs:`). Si Hadolint, Bandit, pip-audit, Snyk o SonarCloud detectan un fallo, los jobs posteriores de construcción y despliegue se cancelan automáticamente.
-   - **Actualización Preventiva con Dependabot:** El archivo [`.github/dependabot.yml`](.github/dependabot.yml) revisa semanalmente los ecosistemas `pip`, `docker` y `github-actions`, abriendo PRs automáticos ante nuevas vulnerabilidades.
+1. **Trazabilidad End-to-End:** Cada despliegue inyecta `APP_VERSION=${GITHUB_SHA}` en el contenedor (visible en `/health` y en cada línea de log JSON junto a `X-Request-ID`), vinculando cualquier error en producción con el commit y Pull Request exacto que lo originó.
+2. **Compuertas de Calidad y Seguridad (*Fail-Closed*):** Ningún cambio avanza a producción si falla `Ruff`, `PyTest (<80%)`, `Hadolint`, `Actionlint`, `Bandit`, `pip-audit`, `Snyk`, `SonarCloud Quality Gate` o `test-integration`, reforzado con Branch Protection Rules sobre `main` y `develop`.
 
 ---
 

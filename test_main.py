@@ -1,7 +1,10 @@
+import json
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
-from main import app
+from main import JsonFormatter, app
 
 client = TestClient(app)
 
@@ -84,16 +87,69 @@ def test_cors_preflight_options():
 
 @pytest.mark.unit
 def test_health_endpoint():
-    """Valida que el endpoint /health responda HTTP 200 con estado ok."""
+    """Valida que el endpoint /health responda HTTP 200 con estado ok y versión desplegada."""
     # Arrange
     endpoint = "/health"
 
     # Act
     response = client.get(endpoint)
+    data = response.json()
 
     # Assert
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert data["status"] == "ok"
+    assert isinstance(data["version"], str)
+
+
+@pytest.mark.contract
+def test_request_id_generated_and_propagated():
+    """Valida la trazabilidad mediante cabecera X-Request-ID generada y propagada."""
+    # Arrange
+    custom_trace_id = "trace-eval-12345"
+
+    # Act
+    generated_response = client.get("/health")
+    propagated_response = client.get("/health", headers={"X-Request-ID": custom_trace_id})
+
+    # Assert
+    assert generated_response.headers.get("X-Request-ID")
+    assert propagated_response.headers.get("X-Request-ID") == custom_trace_id
+
+
+@pytest.mark.unit
+def test_json_formatter_outputs_valid_json():
+    """Valida que el formateador estructurado genere JSON válido con y sin extra_fields."""
+    # Arrange
+    formatter = JsonFormatter()
+    base_record = logging.LogRecord(
+        name="api_clima",
+        level=logging.INFO,
+        pathname="main.py",
+        lineno=1,
+        msg="startup",
+        args=(),
+        exc_info=None,
+    )
+    extra_record = logging.LogRecord(
+        name="api_clima",
+        level=logging.ERROR,
+        pathname="main.py",
+        lineno=2,
+        msg="http_request",
+        args=(),
+        exc_info=None,
+    )
+    extra_record.extra_fields = {"request_id": "req-1", "status_code": 500}
+
+    # Act
+    base_data = json.loads(formatter.format(base_record))
+    extra_data = json.loads(formatter.format(extra_record))
+
+    # Assert
+    assert base_data["service"] == "api-clima"
+    assert base_data["message"] == "startup"
+    assert extra_data["request_id"] == "req-1"
+    assert extra_data["status_code"] == 500
 
 
 @pytest.mark.functional

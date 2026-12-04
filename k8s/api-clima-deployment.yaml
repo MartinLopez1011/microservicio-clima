@@ -18,6 +18,7 @@ spec:
         prometheus.io/path: "/metrics"
         prometheus.io/port: "8000"
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: api-clima
           image: microservicio-clima:latest
@@ -30,13 +31,17 @@ spec:
               value: "production"
             - name: PORT
               value: "8000"
+            - name: APP_VERSION
+              value: "k8s-latest"
           resources:
             requests:
               cpu: "100m"
               memory: "128Mi"
+              ephemeral-storage: "64Mi"
             limits:
               cpu: "500m"
               memory: "256Mi"
+              ephemeral-storage: "128Mi"
           livenessProbe:
             httpGet:
               path: /health
